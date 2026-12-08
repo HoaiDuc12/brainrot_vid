@@ -1,0 +1,14 @@
+# Bảo mật API Key
+.env
+
+# Thư mục tạm, preview cache & cache Python
+__pycache__/
+*.py[cod]
+temp/*
+!temp/.gitkeep
+preview_cache/
+outputs/
+
+# File video xuất ra (giữ lại thư mục assets/bg/)
+final_output.mp4
+output_*.mp4

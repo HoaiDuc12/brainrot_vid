@@ -1,0 +1,28 @@
+# Browser Automation (Async Threads Scraper)
+playwright>=1.49.0
+
+# LLM Director (OpenAI / Local OpenAI-compatible LLM + Structured Output)
+openai>=1.60.0
+pydantic>=2.10.0
+
+# Async HTTP & TTS Providers (Vbee Studio API + Edge-TTS + gTTS fallback)
+httpx>=0.28.0
+edge-tts>=7.0.0
+gTTS>=2.5.0
+
+# Audio Processing & Silence Trimming (<-40dB)
+pydub>=0.25.1
+audioop-lts>=0.2.1; python_version >= "3.13"
+
+# Video, Image Rendering & Vietnamese OCR Engine
+moviepy>=2.1.2
+Pillow>=10.4.0
+numpy>=1.26.0
+opencv-python>=4.10.0
+pytesseract>=0.3.13
+
+# Configuration, Web Studio GUI & DSP SFX Generator
+python-dotenv>=1.0.1
+fastapi>=0.115.0
+uvicorn>=0.32.0
+scipy>=1.13.0
