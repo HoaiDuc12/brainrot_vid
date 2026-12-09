@@ -22,6 +22,7 @@ from playwright.async_api import (
     async_playwright,
 )
 
+from core.post_video import download_attachment
 from core.image_ocr import ImageContentOCR
 
 from .card_layout import card_font, wrap_card_text
@@ -858,11 +859,46 @@ class ThreadScraper:
             filename = "post.png" if is_main else f"comment_{item_index:02d}.png"
             img_path = self.temp_dir / filename
 
-            await self._capture_readable_card(handle, cleaned_text, img_path)
+            attachment = ""
+            if is_main:
+                media = await handle.evaluate(r"""root => {
+                    const videos = [...root.querySelectorAll('video')];
+                    const urls = videos.flatMap(v => [v.currentSrc, v.src,
+                        ...[...v.querySelectorAll('source')].map(s => s.src)]);
+                    const code = location.pathname.match(/\/post\/([^/]+)/)?.[1];
+                    const versions = [];
+                    function visit(obj) {
+                        if (!obj || typeof obj !== 'object') return;
+                        if (code && obj.code === code && Array.isArray(obj.video_versions))
+                            versions.push(...obj.video_versions);
+                        for (const value of Object.values(obj)) visit(value);
+                    }
+                    for (const script of document.querySelectorAll('script[type="application/json"]')) {
+                        if (!script.textContent.includes('video_versions')) continue;
+                        try { visit(JSON.parse(script.textContent)); } catch {}
+                    }
+                    const og = [...document.querySelectorAll('meta[property="og:video"],meta[property="og:video:url"],meta[property="og:video:secure_url"]')].map(m => m.content);
+                    return {found: !!(videos.length || versions.length || og.length),
+                        urls: [...versions.sort((a,b) => b.width-a.width).map(v => v.url), ...urls, ...og].filter(Boolean)};
+                }""")
+                if media["found"]:
+                    video_path = img_path.with_suffix(".mp4")
+                    try:
+                        page = await handle.owner_frame()
+                        await download_attachment(media["urls"], video_path, page.url)
+                    except Exception as exc:
+                        raise ThreadScraperError(f"Không lấy được video đính kèm: {exc}") from exc
+                    attachment = video_path.as_posix()
+            if attachment:
+                from core.video_mixer import VideoMixer
+                await asyncio.to_thread(VideoMixer.create_custom_outro_card, cleaned_text,
+                                        f"@{author_handle.lstrip('@')}", img_path)
+            else:
+                await self._capture_readable_card(handle, cleaned_text, img_path)
             seen_keys.add(dedup_key)
 
             crop_paths: list[Path] = []
-            if media_count > 0 and self.ocr.is_available:
+            if not attachment and media_count > 0 and self.ocr.is_available:
                 try:
                     img_handles = await handle.query_selector_all("img")
                     for m_idx, img_h in enumerate(img_handles):
@@ -888,6 +924,7 @@ class ThreadScraper:
                     "text": cleaned_text,
                     "ocr_text": "",
                     "img_path": img_path.as_posix(),
+                    "post_video": attachment,
                     "has_media": media_count > 0,
                     "media_count": media_count,
                     "_max_media_h": max_media_h,
@@ -895,6 +932,8 @@ class ThreadScraper:
                 },
                 False,
             )
+        except ThreadScraperError:
+            raise
         except Exception as exc:
             logger.debug("Bỏ qua một DOM element khi thu hoạch: %s", exc)
             return None, False

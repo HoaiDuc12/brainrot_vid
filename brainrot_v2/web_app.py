@@ -26,7 +26,7 @@ if sys.platform == "win32":
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 BASE_DIR = Path(__file__).resolve().parent
 os.chdir(BASE_DIR)
@@ -165,6 +165,17 @@ class ScrapeRequest(BaseModel):
 class SceneInputModel(BaseModel):
     text_to_read: str
     image_to_show: str
+    post_video: str = ""
+
+    @field_validator("post_video")
+    @classmethod
+    def validate_post_video(cls, value: str) -> str:
+        if value:
+            path = (BASE_DIR / value).resolve()
+            if path.suffix.lower() != ".mp4" or not any(path.is_relative_to(root) for root in (TEMP_DIR, PREVIEW_CACHE_DIR)):
+                raise ValueError("Video phải thuộc thư mục project của Studio.")
+        return value
+
     meme_sfx: str = "none"
     meme_image: str = "none"
     meme_image_duration_sec: float = Field(default=1.45, ge=0.6, le=3.5)
@@ -365,6 +376,16 @@ def _persist_project_scene_dict(
         rel_img = dest_path.relative_to(BASE_DIR).as_posix()
         preview_url = f"/media/session/{proj_sess_id}/{dest_name}"
 
+    post_video = ""
+    if sc_dict.get("post_video"):
+        src = (BASE_DIR / sc_dict["post_video"]).resolve()
+        if not any(src.is_relative_to(root) for root in (TEMP_DIR, PREVIEW_CACHE_DIR)) or src.suffix.lower() != ".mp4":
+            raise ValueError("Đường dẫn clip không hợp lệ.")
+        dest = proj_dir / f"{prefix}_post.mp4"
+        if src != dest.resolve():
+            shutil.copy2(src, dest)
+        post_video = dest.relative_to(BASE_DIR).as_posix()
+
     return {
         "scene_type": str(sc_dict.get("scene_type") or "comment"),
         "author": str(sc_dict.get("author") or ""),
@@ -377,6 +398,7 @@ def _persist_project_scene_dict(
         "caption_tts": str(sc_dict.get("caption_tts") or ""),
         "raw_original_text": str(sc_dict.get("raw_original_text") or ""),
         "image_to_show": rel_img,
+        "post_video": post_video,
         "preview_img_url": preview_url,
         "meme_sfx": str(sc_dict.get("meme_sfx") or "none"),
         "meme_image": str(sc_dict.get("meme_image") or "none"),
@@ -653,6 +675,8 @@ async def preview_scene_rhythm(req: RhythmPreviewRequest) -> Response:
         raise HTTPException(400, "Câu thoại không tồn tại.")
     start = max(0, req.index - int(req.with_previous))
     scenes = [scene.model_dump() for scene in req.scenes[:req.index + 1]]
+    # The preview ends at the selected voice, before its attached clip starts.
+    scenes[-1]["post_video"] = ""
     if any(not scene["text_to_read"].strip() for scene in scenes[start:]):
         raise HTTPException(400, "Điền lời đọc cho các câu muốn nghe.")
     work = TEMP_DIR / f"rhythm_{uuid.uuid4().hex}"

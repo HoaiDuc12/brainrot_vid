@@ -1692,6 +1692,7 @@
           voice_emotion: s.voice_emotion || 'auto',
           ocr_text: s.ocr_text || '',
           image_to_show: s.image_to_show,
+          post_video: s.post_video || '',
           meme_sfx: s.meme_sfx,
           meme_image: s.meme_image || 'none',
           meme_image_duration_sec: Number(s.meme_image_duration_sec ?? 1.45),
@@ -1814,7 +1815,7 @@
         const likeBadge = sc.like_count > 0
           ? `<span class="badge badge-likes">❤️ ${formatLikes(sc.like_count)}</span>`
           : '';
-        const mediaBadge = sc.has_media
+        const mediaBadge = sc.post_video ? '<span class="badge badge-media">🎬 Clip sau caption</span>' : sc.has_media
           ? `<span class="badge badge-media">📷 Có ảnh</span>`
           : '';
         const ocrBadge = sc.ocr_text

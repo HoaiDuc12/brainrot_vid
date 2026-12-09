@@ -46,6 +46,7 @@ except ImportError:
 
     MOVIEPY_V2 = False
 
+from .post_video import probe_attachment
 from .card_layout import card_font, wrap_card_text
 
 logger = logging.getLogger(__name__)
@@ -66,6 +67,8 @@ class SceneTimelineNode:
     meme_name: str
     trans_name: str
     reading_hold_ms: int
+    post_video: Path | None = None
+    post_duration_ms: int = 0
     meme_delay_ms: int = 0
     crop_top_px: int = 0
     crop_bottom_px: int = 0
@@ -461,6 +464,16 @@ class VideoMixer:
                         m_clip = _MPYCompat.with_position(m_clip, (mx, my))
                     opened_clips.append(m_clip)
                     video_layers.append(m_clip)
+
+                if node.post_video:
+                    source = VideoFileClip(str(node.post_video), audio=False)
+                    opened_clips.append(source)
+                    scale = min(self.TARGET_WIDTH / source.w, self.TARGET_HEIGHT / source.h)
+                    size = (max(1, round(source.w * scale)), max(1, round(source.h * scale)))
+                    layer = _MPYCompat.resize(source, size)
+                    layer = _MPYCompat.with_duration(layer, node.post_duration_ms / 1000)
+                    layer = _MPYCompat.with_start(layer, node.voice_end_ms / 1000)
+                    video_layers.append(_MPYCompat.with_position(layer, ("center", "center")))
 
                 if self.enable_subtitles and node.spoken_text:
                     sub_clips = self._build_karaoke_subtitle_clips(
@@ -953,7 +966,7 @@ class VideoMixer:
 
         for idx, scene in enumerate(scenes):
             if scene.get("pause_before_ms") is not None:
-                previous_end = nodes[-1].voice_end_ms if nodes else 0
+                previous_end = nodes[-1].voice_end_ms + nodes[-1].post_duration_ms if nodes else 0
                 cursor_ms = previous_end + int(scene["pause_before_ms"])
             is_last = idx == (total_scenes - 1)
             img_path = Path(scene["image_to_show"])
@@ -1022,7 +1035,16 @@ class VideoMixer:
                 max_ms=max_meme_len,
             )
 
-            if meme_img_path is not None:
+            if scene.get("post_video"):
+                node.post_video = Path(scene["post_video"])
+                node.post_duration_ms, has_audio = probe_attachment(node.post_video)
+                node.meme_image_path = None
+                node.hold_end_ms = node.voice_end_ms + node.post_duration_ms
+                if has_audio:
+                    original = AudioSegment.from_file(str(node.post_video))[:node.post_duration_ms]
+                    scheduled_overlays.append((node.voice_end_ms, original.set_frame_rate(self.SAMPLE_RATE).set_channels(2)))
+                latest_sound_end_ms = max(latest_sound_end_ms, node.hold_end_ms)
+            elif meme_img_path is not None:
                 # Nếu cảnh có ảnh chưa đọc OCR (hold_ms > 900), giữ thẻ bài viết đủ nhịp đọc trước rồi mới bật Hình Meme + SFX cùng lúc!
                 pre_cutaway_ms = hold_ms if hold_ms > 900 else min(hold_ms, 150)
                 cutaway_start_ms = node.voice_end_ms + pre_cutaway_ms
@@ -1095,7 +1117,9 @@ class VideoMixer:
 
         for idx, node in enumerate(nodes):
             start_ms = max(0, node.voice_start_ms - 60) if idx == 0 else node.voice_start_ms
-            if node.meme_image_path is not None and node.meme_cutaway_dur_sec > 0.15:
+            if node.post_video:
+                end_ms = node.voice_end_ms
+            elif node.meme_image_path is not None and node.meme_cutaway_dur_sec > 0.15:
                 # Nhường khung giữa màn hình cho Hình Meme phản ứng ngay khoảnh khắc nổ punchline!
                 end_ms = int(round(node.meme_cutaway_start_sec * 1000.0))
                 if idx < len(nodes) - 1:

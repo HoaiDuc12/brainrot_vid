@@ -402,6 +402,7 @@ class LLMDirector:
                 {
                     "text_to_read": clean_text,
                     "image_to_show": item["img_path"],
+                    "post_video": item.get("post_video", ""),
                     "meme_sfx": meme,
                     "meme_image": m_img,
                     "meme_image_duration_sec": 1.45,
@@ -677,6 +678,7 @@ class LLMDirector:
                     "ocr_text": norm_ocr,
                     "raw_ocr_text": raw_ocr,
                     "image_to_show": item["img_path"],
+                    "post_video": item.get("post_video", ""),
                     "meme_sfx": meme_choice,
                     "meme_image": "none",
                     "meme_image_duration_sec": 1.45,
