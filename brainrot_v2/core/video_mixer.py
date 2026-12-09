@@ -46,6 +46,8 @@ except ImportError:
 
     MOVIEPY_V2 = False
 
+from .card_layout import card_font, wrap_card_text
+
 logger = logging.getLogger(__name__)
 
 
@@ -282,23 +284,9 @@ class VideoMixer:
     ) -> Path:
         """Render a sleek Threads-style dark card PNG for custom CTA / Outro scenes."""
         font_handle = _load_vietnamese_bold_font(30)
-        font_body = _load_vietnamese_bold_font(34)
-
-        words = text.split()
-        lines: list[str] = []
-        cur = ""
-        for w in words:
-            cand = f"{cur} {w}".strip()
-            if len(cand) <= 38:
-                cur = cand
-            else:
-                if cur:
-                    lines.append(cur)
-                cur = w
-        if cur:
-            lines.append(cur)
-
-        card_h = max(230, 140 + len(lines) * 48)
+        font_body = card_font(48)
+        lines = wrap_card_text(text, font_body, 814)
+        card_h = max(230, 144 + len(lines) * 65)
         img = Image.new("RGB", (980, card_h), color=(20, 20, 24))
         draw = ImageDraw.Draw(img)
 
@@ -309,7 +297,7 @@ class VideoMixer:
         y = 104
         for ln in lines:
             draw.text((124, y), ln, fill=(250, 204, 21), font=font_body)
-            y += 48
+            y += 65
 
         output_png.parent.mkdir(parents=True, exist_ok=True)
         img.save(output_png, format="PNG")

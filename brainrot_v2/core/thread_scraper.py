@@ -24,6 +24,8 @@ from playwright.async_api import (
 
 from core.image_ocr import ImageContentOCR
 
+from .card_layout import card_font, wrap_card_text
+
 logger = logging.getLogger(__name__)
 
 
@@ -748,6 +750,43 @@ class ThreadScraper:
 
         return False, 1.2
 
+    @staticmethod
+    async def _capture_readable_card(handle: ElementHandle, body: str, path: Path) -> None:
+        # Mark body text only. Playwright applies the layout for one screenshot,
+        # then restores page geometry before OCR and virtualized scrolling.
+        await handle.evaluate(r"""(root, body) => {
+            const normalize = s => s.normalize('NFC').replace(/\s+/g, ' ').trim();
+            const content = normalize(body);
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) {
+                const node = walker.currentNode;
+                const value = normalize(node.textContent);
+                const el = node.parentElement;
+                if (value && content.includes(value) && !el.closest('button,time,svg,[role="button"]')) {
+                    el.setAttribute('data-brainrot-body', '');
+                }
+            }
+        }""", body)
+        try:
+            width = (await handle.bounding_box())["width"]
+            size = max(20, min(38, round(width * 0.051)))
+            await handle.screenshot(path=str(path), animations="disabled", style=f"""
+                [data-brainrot-body] {{
+                    font-size: {size}px !important;
+                    line-height: 1.32 !important;
+                    white-space: pre-wrap !important;
+                    overflow-wrap: anywhere !important;
+                    -webkit-line-clamp: unset !important;
+                    max-height: none !important;
+                }}
+            """)
+        finally:
+            await handle.evaluate("""root => {
+                root.removeAttribute('data-brainrot-body');
+                root.querySelectorAll('[data-brainrot-body]').forEach(
+                    el => el.removeAttribute('data-brainrot-body'));
+            }""")
+
     async def _harvest_single_candidate(
         self,
         handle: ElementHandle,
@@ -819,7 +858,7 @@ class ThreadScraper:
             filename = "post.png" if is_main else f"comment_{item_index:02d}.png"
             img_path = self.temp_dir / filename
 
-            await handle.screenshot(path=str(img_path), animations="disabled")
+            await self._capture_readable_card(handle, cleaned_text, img_path)
             seen_keys.add(dedup_key)
 
             crop_paths: list[Path] = []
@@ -891,7 +930,7 @@ class ThreadScraper:
 
     async def generate_mock_data(self, include_reserve: bool = False) -> list[dict[str, Any]]:
         """Generate realistic mock Threads screenshots (including scored reserve pool & media cards)."""
-        from PIL import ImageDraw, ImageFont
+        from PIL import ImageDraw
 
         self.temp_dir.mkdir(parents=True, exist_ok=True)
         mock_posts = [
@@ -911,19 +950,23 @@ class ThreadScraper:
 
         def _render_cards() -> list[dict[str, Any]]:
             items: list[dict[str, Any]] = []
-            font_body = ImageFont.load_default()
+            font_body = card_font(48)
+            font_meta = card_font(30)
             for item_type, fname, handle, body, has_media, hold_sec, likes, q_score in mock_posts:
-                card_h = 520 if has_media else 260
+                lines = wrap_card_text(body, font_body, 834)
+                media_y = 126 + 65 * len(lines)
+                card_h = media_y + (390 if has_media else 10)
                 img = Image.new("RGB", (1000, card_h), color=(24, 24, 27))
                 draw = ImageDraw.Draw(img)
                 draw.ellipse((36, 36, 96, 96), fill=(82, 82, 91))
-                draw.text((118, 42), f"@{handle}", fill=(244, 244, 245), font=font_body)
-                draw.text((118, 92), body[:75], fill=(228, 228, 231), font=font_body)
+                draw.text((118, 42), f"@{handle}", fill=(244, 244, 245), font=font_meta)
+                for i, line in enumerate(lines):
+                    draw.text((118, 98 + 65 * i), line, fill=(228, 228, 231), font=font_body)
                 if has_media:
-                    draw.rounded_rectangle((118, 150, 940, 480), radius=18, fill=(39, 39, 42), outline=(82, 82, 91))
-                    draw.text((150, 210), "[Ảnh chụp đoạn chat Zalo của bố và con gái]", fill=(212, 212, 216), font=font_body)
-                    draw.text((150, 260), "Bố: Mày tính ở giá nuôi mèo tới già hả con?", fill=(161, 161, 170), font=font_body)
-                    draw.text((150, 310), "Con: Không phải con kén cá chọn canh mà là ế thật bố ơi!", fill=(244, 244, 245), font=font_body)
+                    draw.rounded_rectangle((118, media_y, 952, card_h - 26), radius=18, fill=(39, 39, 42))
+                    chat = "Bố: Mày tính ở giá nuôi mèo tới già hả con?\nCon: Không phải con kén cá chọn canh mà là ế thật bố ơi!"
+                    for i, line in enumerate(wrap_card_text(chat, font_meta, 748)):
+                        draw.text((150, media_y + 28 + 45 * i), line, fill=(244, 244, 245), font=font_meta)
 
                 out_path = self.temp_dir / fname
                 img.save(out_path, format="PNG")
